@@ -1,0 +1,17 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes:
+  - enabled: 1
+    path: Assets/WeatherTown/Scenes/WeatherTown_V42_VR_URP.unity
+    guid: 0e14ae5a93c1f874ca2b86109d2862d9
+  m_configObjects:
+    ByteDance.PICO.XR.Settings: {fileID: 11400000, guid: 169f0d62e2a8de34eaf8c9b6e1327903, type: 2}
+    com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+    com.unity.xr.arfoundation.simulation_settings: {fileID: 11400000, guid: f96c6cbbe89f6f2459e19d5490411e84, type: 2}
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 6cc87ba3152013843828193b72619b0e, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: ae47883e6c4b2514bbed6462233e4fc4, type: 2}
+  m_UseUCBPForAssetBundles: 0
