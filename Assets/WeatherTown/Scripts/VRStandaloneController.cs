@@ -305,9 +305,9 @@ namespace WeatherTown
             QualitySettings.skinWeights = SkinWeights.FourBones;
             QualitySettings.globalTextureMipmapLimit = 0;
 
-            // Query Quest 3 supported native refresh rates via Meta DisplayUtilities (if active) and lock 72Hz
-            // so the GPU devotes its full 13.89ms budget to crisp mobile-VR visuals (Quest 3 minimum native is 72Hz).
+            // Query Quest 3 supported native refresh rates via Meta DisplayUtilities (Quest builds ONLY; skip on PICO OpenXR!)
             string refreshLog = "native";
+#if !ENABLE_PICO_OPENXR_SDK
             try
             {
                 var displays = new List<XRDisplaySubsystem>();
@@ -325,6 +325,7 @@ namespace WeatherTown
                 }
             }
             catch { }
+#endif
 
             // 2. Request Quest 3 / OpenXR SustainedHigh GPU & CPU clocks
             try
@@ -423,15 +424,16 @@ namespace WeatherTown
                 }
             }
 
-            // 7. Crisp mobile Bloom (fast 3-iteration low-quality filter with tight scatter -> zero hazy blur & saves ~3ms/frame!)
+            // 7. Crisp mobile Bloom (fast 3-iteration low-quality filter with tight scatter; LDR-safe threshold when HDR is disabled on PICO Vulkan)
+            bool urpHdrOn = GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp && urp.supportsHDR;
             foreach (var vol in FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
                 if (vol != null && vol.sharedProfile != null && vol.sharedProfile.TryGet<Bloom>(out var bloom))
                 {
                     bloom.highQualityFiltering.Override(false);
                     bloom.maxIterations.Override(3);
-                    bloom.threshold.Override(1.22f);
-                    bloom.intensity.Override(0.16f);
+                    bloom.threshold.Override(urpHdrOn ? 1.22f : 0.88f);
+                    bloom.intensity.Override(urpHdrOn ? 0.16f : 0.12f);
                     bloom.scatter.Override(0.44f);
                 }
             }

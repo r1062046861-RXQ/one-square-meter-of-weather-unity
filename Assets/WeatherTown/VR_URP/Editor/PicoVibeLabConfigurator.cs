@@ -58,8 +58,8 @@ namespace WeatherTown.V42VrUrp.Editor
 
             // 1. PlayerSettings strict VibeLab + PICO Project Validation contract
             PlayerSettings.productName = "一平方米的天气";
-            PlayerSettings.bundleVersion = "1.0.1";
-            PlayerSettings.Android.bundleVersionCode = 101;
+            PlayerSettings.bundleVersion = "1.0.2";
+            PlayerSettings.Android.bundleVersionCode = 102;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.weathertown.vr.urp");
 
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
@@ -103,6 +103,62 @@ namespace WeatherTown.V42VrUrp.Editor
                     Debug.Log($"[PicoVibeLabConfigurator] Registered {pxrSettingsKey} -> {pxrSettingsPath}");
                 }
             }
+
+            // 1b-2. Ensure Assets/Resources/PICOProjectSetting.asset exists BEFORE build (prevents runtime Resources.Load null NRE in OpenXR CreateSessionIfNeeded!)
+            //       and enable ControllersAndHands so PICO OS 6 launches cleanly in both controller and eye-hand modes.
+            var openXrProjType = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(a => a.GetType("ByteDance.PICO.OpenXR.PXR_OpenXRProjectSetting"))
+                .FirstOrDefault(t => t != null);
+            if (openXrProjType != null)
+            {
+                var getCfg = openXrProjType.GetMethod("GetProjectConfig", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                var cfgObj = getCfg?.Invoke(null, null) as UnityEngine.Object;
+                if (cfgObj != null)
+                {
+                    var cfgSo = new SerializedObject(cfgObj);
+                    var pHand = cfgSo.FindProperty("isHandTracking");
+                    if (pHand != null) pHand.boolValue = true;
+                    var pHandType = cfgSo.FindProperty("handTrackingSupportType");
+                    if (pHandType != null) pHandType.intValue = 0; // HandTrackingSupport.ControllersAndHands
+                    var pHighFreq = cfgSo.FindProperty("highFrequencyHand");
+                    if (pHighFreq != null) pHighFreq.boolValue = false;
+                    var pDispFreq = cfgSo.FindProperty("displayFrequency");
+                    if (pDispFreq != null) pDispFreq.intValue = 0; // SystemDisplayFrequency.Default
+                    var pFov = cfgSo.FindProperty("foveationEnable");
+                    if (pFov != null) pFov.boolValue = false;
+                    var pSub = cfgSo.FindProperty("isSubsampledEnabled");
+                    if (pSub != null) pSub.boolValue = false;
+                    var pEye = cfgSo.FindProperty("isEyeTracking");
+                    if (pEye != null) pEye.boolValue = false;
+                    var pMr = cfgSo.FindProperty("MRSafeguard");
+                    if (pMr != null) pMr.boolValue = false;
+                    cfgSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(cfgObj);
+                    Debug.Log("[PicoVibeLabConfigurator] Configured Assets/Resources/PICOProjectSetting.asset (ControllersAndHands + HandTracking=true + Foveation=false + DisplayFreq=Default).");
+                }
+            }
+
+            // 1b-3. Enforce PICO Unity OpenXR Known Issue #1: disable URP HDR under Vulkan to prevent Swan/Adreno rendering/black-screen issues
+            const string urpAssetPath = "Assets/WeatherTown/VR_URP/Settings/URP_AndroidVR_Asset.asset";
+            var urpObj = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.RenderPipelineAsset>(urpAssetPath);
+            if (urpObj != null)
+            {
+                var urpSo = new SerializedObject(urpObj);
+                var pHdr = urpSo.FindProperty("m_SupportsHDR");
+                if (pHdr != null) pHdr.boolValue = false;
+                var pGrading = urpSo.FindProperty("m_ColorGradingMode");
+                if (pGrading != null) pGrading.intValue = 0; // ColorGradingMode.LowDynamicRange
+                urpSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(urpObj);
+                Debug.Log("[PicoVibeLabConfigurator] Updated URP_AndroidVR_Asset: m_SupportsHDR=false, m_ColorGradingMode=LDR (PICO Vulkan+URP Known Issue #1 fix).");
+            }
+            else
+            {
+                Debug.LogWarning($"[PicoVibeLabConfigurator] Could not find URP asset at {urpAssetPath}!");
+            }
+
+            // Disable VSync in QualitySettings per PICO OpenXR best practices
+            QualitySettings.vSyncCount = 0;
 
             // 1c. Clean stale Assets/XR/Temp leftovers so ARFoundation SimulationSettingsBuildProcessor moves cleanly
             if (AssetDatabase.IsValidFolder("Assets/XR/Temp"))
@@ -170,7 +226,8 @@ namespace WeatherTown.V42VrUrp.Editor
             var enabledNames = new List<string>();
             var disabledNames = new List<string>();
 
-            // Explicit allowlist of exact PICO-validated + standard OpenXR features (NO KHRSimpleControllerProfile!)
+            // Explicit allowlist of exact PICO-validated + standard OpenXR features
+            // (NO KHRSimpleControllerProfile! DisplayRefreshRateFeature kept OFF because we use native default refresh rate and avoid any SessionCreate NRE risk.)
             var enableTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "PICOFeature",
@@ -179,7 +236,6 @@ namespace WeatherTown.V42VrUrp.Editor
                 "PICO4UltraControllerProfile",
                 "PICONeo3ControllerProfile",
                 "PICOG3ControllerProfile",
-                "DisplayRefreshRateFeature",
                 "HandTracking",
                 "HandInteractionProfile",
                 "XrPerformanceSettingsFeature",
@@ -211,6 +267,7 @@ namespace WeatherTown.V42VrUrp.Editor
 
             EditorUtility.SetDirty(openXr);
             AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
 
             Debug.Log($"[PicoVibeLabConfigurator] === Step 2 DONE === Enabled({enabledNames.Count}): [{string.Join(", ", enabledNames)}] | NewlyDisabled({disabledNames.Count}): [{string.Join(", ", disabledNames)}]");
             if (!enabledNames.Contains("PICOFeature") || !enabledNames.Contains("PICO4UltraControllerProfile"))
