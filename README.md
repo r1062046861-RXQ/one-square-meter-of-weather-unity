@@ -68,4 +68,4 @@ Assets/WeatherTown/
 
 - **创作者**：任玄奇、王熠（高校学生团队）｜**联系邮箱**：`1062046861@qq.com`
 - **AI 协同**：Antigravity / AI Coding Agent + Tripo 3D + Qwen3-TTS + Google Flow + `@picoxr/pico-cli`
-- **协议**：全部 C# 源代码、Editor 工具与定制 URP Shader 采用 [MIT License](LICENSE) 开源。
+- **开源与版权声明**：本仓仅公开 **C# 源代码、Editor 工具与定制 URP Shader** 并采用 [MIT License](LICENSE) 开源，**不包含**任何 `.unity` 场景、`.blend`/`.fbx` 3D 模型、`.mat` 材质、原始贴图或音频资产；作品全部**原创空间布局、打光设计、角色与建筑美术、材质贴图、配音配乐、剧情文本及 `docs/media/` 展示图标与海报均保留所有权利（All Rights Reserved）**，不适用 MIT 协议，未经作者书面许可严禁复用、二次分发或用于任何商业/非商业衍生用途。详见 [LICENSE](LICENSE)。

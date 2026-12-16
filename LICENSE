@@ -1,13 +1,24 @@
-MIT License
+Dual License & Intellectual Property Notice
+《一平方米的天气》（One Square Meter of Weather）开源与版权声明
 
-Copyright (c) 2026 Ren Xuanqi & Wang Yi (一平方米的天气 / One Square Meter of Weather Team)
+Copyright (c) 2026 Ren Xuanqi & Wang Yi (任玄奇、王熠)
+
+================================================================================
+1. SOURCE CODE & CUSTOM SHADERS — MIT LICENSE
+   C# 源代码、编辑器工具与定制 Shader 部分（MIT 许可协议）
+================================================================================
+
+The MIT License below applies STRICTLY AND EXCLUSIVELY to:
+- C# runtime and editor source code files (*.cs)
+- Custom URP shader source files (*.shader, *.hlsl)
+- Package manifest, project configuration text, and documentation (*.json, *.md, *.txt)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+of the above-defined code files (the "Software"), to deal in the Software
+without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the
+Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
@@ -19,3 +30,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+2. ART, VISUALS, SPATIAL DESIGN, LIGHTING, 3D MODELS, MATERIALS & AUDIO
+   — ALL RIGHTS RESERVED（原创美术、空间设计、打光、角色建筑、材质贴图与音视频——保留所有权利）
+================================================================================
+
+ALL RIGHTS RESERVED.
+
+This repository intentionally excludes all original 3D models (.blend/.fbx),
+Unity scene files (.unity), prefabs (.prefab), materials (.mat), raw textures,
+and audio files. The MIT License above DOES NOT APPLY to any artistic, visual,
+spatial, narrative, or audio assets of "一平方米的天气 / One Square Meter of
+Weather", including all icons, posters, and preview images under docs/media/**.
+
+Without prior written permission from the copyright holders (Ren Xuanqi & Wang Yi,
+contact: 1062046861@qq.com), no person or entity may copy, modify, redistribute,
+sell, use for AI model training, or create derivative works from the visual,
+promotional, spatial, lighting, character, architectural, material, or audio
+assets of this work.
