@@ -438,7 +438,7 @@ namespace WeatherTown
             }
 
             lightingDirector?.ApplySandboxStageLighting();
-            lightingDirector?.SetHeroCenterFillPosition(new Vector3(-0.75f, 2.20f, -6.35f));
+            lightingDirector?.SetHeroCenterFillPosition(new Vector3(-0.75f, 3.35f, -6.35f));
             audioSynth?.SetAmbienceMix(0.08f, 0.0f, 0.05f, 0.0f);
         }
 

@@ -424,17 +424,22 @@ namespace WeatherTown
                 }
             }
 
-            // 7. Crisp mobile Bloom (fast 3-iteration low-quality filter with tight scatter; LDR-safe threshold when HDR is disabled on PICO Vulkan)
-            bool urpHdrOn = GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp && urp.supportsHDR;
+            // 7. Crisp mobile Bloom (fast 3-iteration low-quality filter; neutral LDR-safe threshold & tint when HDR is disabled on PICO Vulkan)
+            bool urpHdrOn = GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp
+                && urp.supportsHDR
+                && urp.colorGradingMode != ColorGradingMode.LowDynamicRange;
             foreach (var vol in FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
-                if (vol != null && vol.sharedProfile != null && vol.sharedProfile.TryGet<Bloom>(out var bloom))
+                if (vol == null) continue;
+                var targetProf = Application.isPlaying ? vol.profile : vol.sharedProfile;
+                if (targetProf != null && targetProf.TryGet<Bloom>(out var bloom))
                 {
                     bloom.highQualityFiltering.Override(false);
                     bloom.maxIterations.Override(3);
-                    bloom.threshold.Override(urpHdrOn ? 1.22f : 0.88f);
-                    bloom.intensity.Override(urpHdrOn ? 0.16f : 0.12f);
-                    bloom.scatter.Override(0.44f);
+                    bloom.threshold.Override(urpHdrOn ? 1.22f : 0.90f);
+                    bloom.intensity.Override(urpHdrOn ? 0.16f : 0.14f);
+                    bloom.scatter.Override(urpHdrOn ? 0.44f : 0.45f);
+                    bloom.tint.Override(urpHdrOn ? new Color(1.0f, 0.94f, 0.84f) : new Color(1.0f, 0.94f, 0.84f));
                 }
             }
 
@@ -705,7 +710,7 @@ namespace WeatherTown
             titleTxt.font = font; titleTxt.fontSize = 25; titleTxt.fontStyle = FontStyle.Bold;
             titleTxt.alignment = TextAnchor.MiddleCenter;
             titleTxt.color = new Color(1.0f, 0.91f, 0.66f, 1f);
-            titleTxt.text = "《一平方米的天气 v1.0.1》VR 剧场与游乐菜单";
+            titleTxt.text = "《一平方米的天气 v1.0.3》VR 剧场与游乐菜单";
             if (ovTextMat != null) titleTxt.material = ovTextMat;
 
             var statusGo = new GameObject("Status");

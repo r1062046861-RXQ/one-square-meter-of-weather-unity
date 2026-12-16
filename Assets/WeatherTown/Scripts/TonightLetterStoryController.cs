@@ -1521,6 +1521,7 @@ namespace WeatherTown
             _stageReveal?.RevealUpToWave(5); // Layer 5: Central Market B04/B02/B03 + Festoons + Smoke + Fireflies (8 buildings; clocktower & rain clouds still hidden!)
             _audioSynth?.SetStoryMusicCue(StoryMusicCue.StormTension, 0.44f, 3.8f);
             _audioSynth?.SetRainAmbience(0.55f);
+            if (_xiaoman != null && !_xiaoman.IsMovingOnRoute) _xiaoman.motionState = PuppetMotionState.IdleCraft;
             EnsurePuppetNearRouteStart(_xiaoxia, RouteAct1Xiaoxia[0], 2.2f, PuppetMotionState.StandWatch);
             _audioSynth?.PlayPluckNote(7, StageToWorld(new Vector3(0f, 6.5f, 9.0f)), 0.45f);
             CurrentChapterLabel = "窗前误会";
@@ -2003,7 +2004,8 @@ namespace WeatherTown
                         _act0EnterDispatched = true;
                         if (_xiaoman != null)
                         {
-                            Vector3[] enterRoute = ConcatRoutes(new[] { _xiaoman.StageLocalPos, A01DoorSillPos }, RouteA01Enter);
+                            // Smooth direct path into A01 doorway without redundant 0.20m Z-reversal between A01DoorSillPos & RouteA01Enter[0]
+                            Vector3[] enterRoute = ConcatRoutes(new[] { _xiaoman.StageLocalPos }, RouteA01Enter);
                             _xiaoman.SetRoute(enterRoute, 1.65f, () =>
                             {
                                 if (_xiaoman != null) { _xiaoman.motionState = PuppetMotionState.IdleCraft; _xiaoman.LookAtStageLocalPoint(new Vector3(-6.75f, 0.16f, -8.5f)); }

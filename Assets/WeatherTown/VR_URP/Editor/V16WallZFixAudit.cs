@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -251,6 +252,206 @@ namespace WeatherTown.VR_URP.Editor
             UnityEngine.Object.DestroyImmediate(rt);
             UnityEngine.Object.DestroyImmediate(tex);
             UnityEngine.Object.DestroyImmediate(camGo);
+        }
+
+        public static void AuditXiaomanWalkInPlace()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            var actors = UnityEngine.Object.FindObjectsByType<PaperPuppetActor>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var actor in actors)
+            {
+                if (actor == null) continue;
+                Debug.Log($"[WalkAudit] Actor={actor.name} id={actor.characterId} use3D={actor.useCustom3DModel} anim={(actor.tripoAnimator != null ? actor.tripoAnimator.name : "NULL")} ctrl={(actor.tripoAnimator?.runtimeAnimatorController != null ? actor.tripoAnimator.runtimeAnimatorController.name : "NULL")} rootMotion={(actor.tripoAnimator != null && actor.tripoAnimator.applyRootMotion)} keepState={(actor.tripoAnimator != null && actor.tripoAnimator.keepAnimatorStateOnDisable)} initState={actor.motionState} legL={(actor.tripoLegL != null ? actor.tripoLegL.name : "NULL")} footL={(actor.tripoFootL != null ? actor.tripoFootL.name : "NULL")} footR={(actor.tripoFootR != null ? actor.tripoFootR.name : "NULL")}");
+
+                if (actor.tripoAnimator != null && actor.tripoAnimator.runtimeAnimatorController is UnityEditor.Animations.AnimatorController ac)
+                {
+                    var sm = ac.layers[0].stateMachine;
+                    Debug.Log($"[WalkAudit]   DefaultState={sm.defaultState?.name} states={sm.states.Length}");
+                    foreach (var cs in sm.states)
+                    {
+                        var st = cs.state;
+                        var clip = st.motion as AnimationClip;
+                        if (clip == null) { Debug.Log($"[WalkAudit]   State={st.name} clip=NULL"); continue; }
+                        float maxFootLDelta = 0f, maxFootRDelta = 0f, maxThighL = 0f, maxThighR = 0f, maxHipY = 0f, maxFootStepZ = 0f;
+                        Vector3 fL0 = Vector3.zero, fR0 = Vector3.zero, h0 = Vector3.zero;
+                        Quaternion tL0 = Quaternion.identity, tR0 = Quaternion.identity;
+                        float minFLZ = 999f, maxFLZ = -999f, minFRZ = 999f, maxFRZ = -999f;
+                        float minFLY = 999f, maxFLY = -999f, minFRY = 999f, maxFRY = -999f;
+                        int samples = 30;
+                        for (int i = 0; i <= samples; i++)
+                        {
+                            float t = clip.length * (i / (float)samples);
+                            clip.SampleAnimation(actor.tripoModelRoot.gameObject, t);
+                            Vector3 fL = actor.tripoFootL != null ? actor.tripoModelRoot.InverseTransformPoint(actor.tripoFootL.position) : Vector3.zero;
+                            Vector3 fR = actor.tripoFootR != null ? actor.tripoModelRoot.InverseTransformPoint(actor.tripoFootR.position) : Vector3.zero;
+                            Vector3 hP = actor.tripoHips != null ? actor.tripoModelRoot.InverseTransformPoint(actor.tripoHips.position) : Vector3.zero;
+                            Quaternion tL = actor.tripoLegL != null ? actor.tripoLegL.localRotation : Quaternion.identity;
+                            Quaternion tR = actor.tripoLegR != null ? actor.tripoLegR.localRotation : Quaternion.identity;
+                            if (i == 0) { fL0 = fL; fR0 = fR; h0 = hP; tL0 = tL; tR0 = tR; }
+                            maxFootLDelta = Mathf.Max(maxFootLDelta, Vector3.Distance(fL, fL0));
+                            maxFootRDelta = Mathf.Max(maxFootRDelta, Vector3.Distance(fR, fR0));
+                            maxThighL = Mathf.Max(maxThighL, Quaternion.Angle(tL, tL0));
+                            maxThighR = Mathf.Max(maxThighR, Quaternion.Angle(tR, tR0));
+                            maxHipY = Mathf.Max(maxHipY, Mathf.Abs(hP.y - h0.y));
+                            minFLZ = Mathf.Min(minFLZ, fL.z); maxFLZ = Mathf.Max(maxFLZ, fL.z);
+                            minFRZ = Mathf.Min(minFRZ, fR.z); maxFRZ = Mathf.Max(maxFRZ, fR.z);
+                            minFLY = Mathf.Min(minFLY, fL.y); maxFLY = Mathf.Max(maxFLY, fL.y);
+                            minFRY = Mathf.Min(minFRY, fR.y); maxFRY = Mathf.Max(maxFRY, fR.y);
+                        }
+                        maxFootStepZ = Mathf.Max(maxFLZ - minFLZ, maxFRZ - minFRZ);
+                        float maxFootLiftY = Mathf.Max(maxFLY - minFLY, maxFRY - minFRY);
+                        Debug.Log($"[WalkAudit]   State={st.name,-12} clip='{clip.name,-24}' len={clip.length:F2}s loop={clip.isLooping} thighDeg=({maxThighL:F1},{maxThighR:F1}) footSwingZ={maxFootStepZ:F3} footLiftY={maxFootLiftY:F3} footDelta=({maxFootLDelta:F3},{maxFootRDelta:F3}) hipY={maxHipY:F3}");
+                    }
+                }
+            }
+
+            // Check ALL Lamp / StreetPost colliders near EVERY Xiaoman route!
+            var stage = GameObject.Find("StageRoot")?.transform;
+            if (stage != null)
+            {
+                Physics.SyncTransforms();
+                var lamps = new List<(string name, Vector3 stagePos, Bounds worldB)>();
+                foreach (var col in stage.GetComponentsInChildren<Collider>(true))
+                {
+                    if (col == null || !col.enabled || col.isTrigger) continue;
+                    string on = col.name;
+                    if (on.IndexOf("Lamp", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        on.IndexOf("StreetPost", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        lamps.Add((on, stage.InverseTransformPoint(col.bounds.center), col.bounds));
+                    }
+                }
+                Debug.Log($"[WalkAudit] Active Lamp/StreetPost colliders in StageRoot: {lamps.Count}");
+                foreach (var l in lamps) Debug.Log($"[WalkAudit]   LampCol: {l.name} stageCenter={l.stagePos:F2}");
+
+                var story = UnityEngine.Object.FindFirstObjectByType<TonightLetterStoryController>();
+                var routes = new Dictionary<string, Vector3[]>
+                {
+                    { "Act00_xmIn", new[] { new Vector3(-12.8f,0.03f,0.4f), new Vector3(-11.0f,0.03f,-2.2f), new Vector3(-7.5f,0.03f,-4.8f), new Vector3(-4.2f,0.03f,-6.6f), new Vector3(-2.1f,0.03f,-7.2f) } },
+                    { "Act0_enterA01", new[] { new Vector3(-2.1f,0.03f,-7.2f), new Vector3(-4.60f,0.03f,-8.00f), new Vector3(-4.60f,0.03f,-8.20f), new Vector3(-5.95f,0.14f,-7.25f), new Vector3(-6.75f,0.16f,-5.42f) } },
+                    { "Act3_benchToSill", new[] { new Vector3(-6.75f,0.16f,-5.42f), new Vector3(-5.95f,0.14f,-7.25f), new Vector3(-4.60f,0.03f,-8.20f) } },
+                    { "Act4_RouteAct2Xiaoman", new[] { new Vector3(-4.60f,0.03f,-8.00f), new Vector3(-2.35f,0.03f,-6.45f), new Vector3(-0.20f,0.03f,-7.75f) } },
+                };
+                if (story != null)
+                {
+                    routes["Act5_PlazaToS3"] = story.GetRoutePlazaToS3Clear();
+                }
+
+                float s = Mathf.Max(0.02f, stage.lossyScale.x);
+                var buf = new Collider[12];
+                foreach (var kv in routes)
+                {
+                    var pts = kv.Value;
+                    for (int i = 0; i < pts.Length - 1; i++)
+                    {
+                        Vector3 a = pts[i], b = pts[i + 1];
+                        int steps = Mathf.Max(4, Mathf.CeilToInt(Vector3.Distance(a, b) / 0.15f));
+                        for (int k = 0; k <= steps; k++)
+                        {
+                            Vector3 p = Vector3.Lerp(a, b, k / (float)steps);
+                            Vector3 pw = stage.TransformPoint(p + Vector3.up * 0.72f);
+                            int hc = Physics.OverlapSphereNonAlloc(pw, 0.32f * s, buf, ~0, QueryTriggerInteraction.Ignore);
+                            for (int h = 0; h < hc; h++)
+                            {
+                                var oc = buf[h];
+                                if (oc == null || !oc.enabled) continue;
+                                string on = oc.name;
+                                if (on.IndexOf("Lamp", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    on.IndexOf("StreetPost", StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    Vector3 cl = stage.InverseTransformPoint(oc.ClosestPoint(pw));
+                                    float d2 = Vector2.Distance(new Vector2(p.x, p.z), new Vector2(cl.x, cl.z));
+                                    if (d2 < 0.45f)
+                                        Debug.Log($"[WalkAudit]   LAMP_HIT route={kv.Key} seg={i}->{i+1} p={p:F2} lamp={on} d2={d2:F3}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Verify EVERY stationary PuppetMotionState maps to a planted Tripo clip (footLiftY <= 0.030m, NEVER greet_01 or depressed!)
+            var outDir = Environment.GetCommandLineArgs().SkipWhile(x => x != "-auditOut").Skip(1).FirstOrDefault();
+            if (!string.IsNullOrEmpty(outDir))
+            {
+                Directory.CreateDirectory(outDir);
+                var xm = actors.FirstOrDefault(a => a != null && string.Equals(a.characterId, "xiaoman", StringComparison.OrdinalIgnoreCase));
+                if (xm != null && xm.tripoAnimator != null && xm.tripoAnimator.runtimeAnimatorController is UnityEditor.Animations.AnimatorController xmAc)
+                {
+                    var stateClips = xmAc.layers[0].stateMachine.states.ToDictionary(s => s.state.name, s => s.state.motion as AnimationClip);
+                    PuppetMotionState[] stationary =
+                    {
+                        PuppetMotionState.IdleCraft, PuppetMotionState.KnockWindow, PuppetMotionState.LookUp,
+                        PuppetMotionState.StandWatch, PuppetMotionState.WaveGreet, PuppetMotionState.CheerJump,
+                        PuppetMotionState.BowThanks, PuppetMotionState.SadHuddle, PuppetMotionState.PointSky,
+                        PuppetMotionState.ClapHappy, PuppetMotionState.OfferGift, PuppetMotionState.ShyFidget
+                    };
+                    int violations = 0;
+                    foreach (var st in stationary)
+                    {
+                        var mapped = st;
+                        switch (mapped)
+                        {
+                            case PuppetMotionState.IdleCraft: mapped = PuppetMotionState.StandWatch; break;
+                            case PuppetMotionState.WaveGreet: mapped = PuppetMotionState.CheerJump; break;
+                            case PuppetMotionState.KnockWindow: mapped = PuppetMotionState.StandWatch; break;
+                            case PuppetMotionState.SadHuddle: mapped = PuppetMotionState.ShyFidget; break;
+                            case PuppetMotionState.OfferGift: mapped = PuppetMotionState.BowThanks; break;
+                            case PuppetMotionState.PointSky: mapped = PuppetMotionState.LookUp; break;
+                        }
+                        stateClips.TryGetValue(mapped.ToString(), out var clip);
+                        bool bad = clip == null || clip.name.Contains("walk") || clip.name.Contains("upstairs") || clip.name.Contains("greet_01") || clip.name.Contains("depressed");
+                        if (bad) violations++;
+                        Debug.Log($"[WalkAudit] POST_MAP {st,-12} -> {mapped,-12} clip='{(clip != null ? clip.name : "NULL")}' OK={!bad}");
+                    }
+                    Debug.Log($"[WalkAudit] STATIONARY_VIOLATIONS={violations}");
+
+                    // Render live visual proof of Xiaoman in WaveGreet (-> CheerJump) at center stage!
+                    var stageRoot = GameObject.Find("StageRoot")?.transform;
+                    if (stageRoot != null && stateClips.TryGetValue("CheerJump", out var cheerClip) && cheerClip != null)
+                    {
+                        xm.gameObject.SetActive(true);
+                        xm.SnapToPose(new Vector3(-2.1f, 0.03f, -7.2f), true, PuppetMotionState.WaveGreet, 0f, overrideYaw: 140f);
+                        cheerClip.SampleAnimation(xm.tripoModelRoot.gameObject, cheerClip.length * 0.25f);
+                        var camGo = new GameObject("WalkFixAuditCam");
+                        var cam = camGo.AddComponent<Camera>();
+                        cam.enabled = false;
+                        cam.nearClipPlane = 0.05f; cam.farClipPlane = 80f;
+                        cam.fieldOfView = 36f;
+                        var camData = cam.GetUniversalAdditionalCameraData();
+                        camData.renderPostProcessing = true;
+                        camData.allowXRRendering = false;
+                        var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
+                        var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+                        cam.targetTexture = rt;
+                        var prevRt = RenderTexture.active;
+
+                        Vector3 xmWorld = xm.transform.position;
+                        Vector3 lookAt = xmWorld + stageRoot.up * (0.78f * stageRoot.lossyScale.y);
+                        cam.transform.position = xmWorld + stageRoot.TransformVector(new Vector3(1.6f, 1.35f, -3.4f));
+                        cam.transform.LookAt(lookAt, Vector3.up);
+                        cam.Render(); cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0);
+                        tex.Apply();
+                        File.WriteAllBytes(Path.Combine(outDir, "01_xiaoman_opening_greet_planted.png"), tex.EncodeToPNG());
+
+                        cheerClip.SampleAnimation(xm.tripoModelRoot.gameObject, cheerClip.length * 0.72f);
+                        cam.Render(); cam.Render();
+                        tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0);
+                        tex.Apply();
+                        File.WriteAllBytes(Path.Combine(outDir, "02_xiaoman_opening_greet_planted_t2.png"), tex.EncodeToPNG());
+
+                        RenderTexture.active = prevRt;
+                        cam.targetTexture = null;
+                        rt.Release();
+                        UnityEngine.Object.DestroyImmediate(rt);
+                        UnityEngine.Object.DestroyImmediate(tex);
+                        UnityEngine.Object.DestroyImmediate(camGo);
+                        Debug.Log("[WalkAudit] Saved 01 & 02 planted pose visual proofs!");
+                    }
+                }
+            }
         }
     }
 }

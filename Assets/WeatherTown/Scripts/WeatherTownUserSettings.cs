@@ -67,14 +67,14 @@ namespace WeatherTown
         private static bool _enableCameraCollision = true;
         private static bool _hideTopLeftHud = false;
 
-        private const float DefaultSurroundBrightness = 0.06f;
-        private const float DefaultStageKeyIntensity = 1.34f;
-        private const float DefaultShadowContrast = 0.80f;
+        private const float DefaultSurroundBrightness = 0.16f;
+        private const float DefaultStageKeyIntensity = 1.48f;
+        private const float DefaultShadowContrast = 0.60f;
         private const float DefaultKeyAzimuthDeg = -52f;
         private const float DefaultKeyElevationDeg = 33f;
-        private const float DefaultStageColorTemp = 0.22f;
+        private const float DefaultStageColorTemp = 0.26f;
         private const float DefaultSpotBeamIntensity = 1.00f;
-        private const float DefaultPracticalGlowMul = 1.20f;
+        private const float DefaultPracticalGlowMul = 1.24f;
 
         private static float _surroundBrightness = DefaultSurroundBrightness;
         private static float _stageKeyIntensity = DefaultStageKeyIntensity;

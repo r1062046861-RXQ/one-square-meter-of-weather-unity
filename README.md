@@ -1,7 +1,7 @@
 # 一平方米的天气 · One Square Meter of Weather（Unity 6 开源源码与 Shader 套件）
 
 > **【PICO Space Program 2026 参赛开源作品 · 沉浸内容创作赛道】**  
-> 本仓库为高校学生团队（任玄奇、王熠）参赛作品《一平方米的天气》（`v1.0.1`）的**开源核心代码与 Mobile-VR 手绘纸艺 Shader 套件**（MIT License），配合 VibeLab 云打包发布仓一同开放，供 XR 开发者直接学习、复用与二次开发。
+> 本仓库为高校学生团队（任玄奇、王熠）参赛作品《一平方米的天气》（`v1.0.3`）的**开源核心代码与 Mobile-VR 手绘纸艺 Shader 套件**（MIT License），配合 VibeLab 云打包发布仓一同开放，供 XR 开发者直接学习、复用与二次开发。
 
 ![主视觉海报](docs/media/02_poster_landscape_2560x1440.jpg)
 

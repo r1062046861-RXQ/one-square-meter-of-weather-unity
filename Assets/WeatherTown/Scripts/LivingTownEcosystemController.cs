@@ -2031,7 +2031,6 @@ namespace WeatherTown
                     {
                         PuppetMotionState.StandWatch,
                         PuppetMotionState.LookUp,
-                        PuppetMotionState.WaveGreet,
                         PuppetMotionState.ShyFidget,
                         PuppetMotionState.ClapHappy,
                         PuppetMotionState.BowThanks,

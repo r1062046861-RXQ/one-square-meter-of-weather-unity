@@ -239,6 +239,9 @@ namespace WeatherTown.VR_URP.Editor
                 {
                     EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
                 }
+                // Always force direct APK build (prevents collision if another session left exportAsGoogleAndroidProject=true)
+                EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
+                EditorUserBuildSettings.buildAppBundle = false;
 
                 string apkDir = Path.GetFullPath(targetPico
                     ? "Builds/WeatherTownVR_V42_PICO_OpenXR"
@@ -422,7 +425,7 @@ namespace WeatherTown.VR_URP.Editor
             string profileLabel = useUltra124 ? "UltraCrisp124" : "Crisp-72Hz";
 
             var so = new SerializedObject(urpAsset);
-            SetBool(so, "m_SupportsHDR", true);
+            SetBool(so, "m_SupportsHDR", false);            // Unified LDR + baked W3 32³ Gouache 3D LUT across PICO & Quest 3
             SetFloat(so, "m_RenderScale", targetScale);     // Static build-time XR scale (ZERO runtime eyeTextureResolutionScale mutation!)
             SetInt(so, "m_MSAA", targetMsaa);               // 2x MSAA (Crisp-72Hz GMem-safe) or 4x MSAA (UltraCrisp124 A/B)
             SetInt(so, "m_UpscalingFilter", 0);             // Clean native supersampling downscale
@@ -440,7 +443,7 @@ namespace WeatherTown.VR_URP.Editor
             SetBool(so, "m_SoftShadowsSupported", targetSoftShadows);
             SetInt(so, "m_SoftShadowQuality", targetSoftShadows ? 1 : 0);
             SetBool(so, "m_UseSRPBatcher", true);
-            SetInt(so, "m_ColorGradingMode", 1);            // HDR ACES preserved
+            SetInt(so, "m_ColorGradingMode", 0);            // LDR sRGB 32³ Gouache 3D LUT (matches PICO OS 6 & avoids HDR tile bandwidth)
             SetInt(so, "m_ColorGradingLutSize", 32);        // Full 32³ cinema LUT (zero dark-tone banding)
             SetBool(so, "m_SupportsLightCookies", false);
             SetBool(so, "m_ReflectionProbeBlending", false);
@@ -1520,9 +1523,9 @@ namespace WeatherTown.VR_URP.Editor
         private static void ConfigureOpenXrAndAndroidSettings(bool targetPico = false)
         {
             PlayerSettings.companyName = "WeatherTownStudio";
-            PlayerSettings.productName = "一平方米的天气 v1.0.1";
-            PlayerSettings.bundleVersion = "1.0.1";
-            PlayerSettings.Android.bundleVersionCode = 101;
+            PlayerSettings.productName = "一平方米的天气 v1.0.3";
+            PlayerSettings.bundleVersion = "1.0.3";
+            PlayerSettings.Android.bundleVersionCode = 103;
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.weathertown.vr.urp");
             ApplyAppIcons();
@@ -1614,6 +1617,20 @@ namespace WeatherTown.VR_URP.Editor
             }
             Debug.Log($"[V42VrUrpMigrator] Verified persistent Android XRGeneralSettings: initOnStart={verifyGen.InitManagerOnStart}, autoLoad={verifyGen.AssignedSettings.automaticLoading}, autoRun={verifyGen.AssignedSettings.automaticRunning}, loaders={verifyGen.AssignedSettings.activeLoaders.Count}");
 
+            // Clean stale Assets/XR/Temp leftovers so ARFoundation/OpenXR build processors succeed cleanly
+            if (AssetDatabase.IsValidFolder("Assets/XR/Temp"))
+            {
+                AssetDatabase.DeleteAsset("Assets/XR/Temp");
+            }
+
+            // Isolate PICO OpenXR FeatureSet strictly to PICO builds (prevents PICO Touch-only validation rule blocking Quest 3 builds)
+            var picoFeatureSet = UnityEditor.XR.OpenXR.Features.OpenXRFeatureSetManager.GetFeatureSetWithId(BuildTargetGroup.Android, "com.picoxr.openxr.features");
+            if (picoFeatureSet != null && picoFeatureSet.isEnabled != targetPico)
+            {
+                picoFeatureSet.isEnabled = targetPico;
+                UnityEditor.XR.OpenXR.Features.OpenXRFeatureSetManager.SetFeaturesFromEnabledFeatureSets(BuildTargetGroup.Android);
+            }
+
             // Configure OpenXR Settings for Android: Single-Pass Instanced, Depth24Bit (safe for Adreno 740 CCU),
             // Vulkan FDM foveation OFF (avoids Unity 6 + Adreno 740 HDR/MSAA CCU write-permission GPU PAGE FAULT on resume!)
             var openXr = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android);
@@ -1632,7 +1649,20 @@ namespace WeatherTown.VR_URP.Editor
                     "DisplayUtilitiesFeature",
                     "OculusTouchControllerProfile",
                     "MetaQuestTouchPlusControllerProfile",
-                    "MetaQuestTouchProControllerProfile"
+                    "MetaQuestTouchProControllerProfile",
+                    "KHRSimpleControllerProfile"
+                };
+
+                string[] picoOnlyFeatureNames =
+                {
+                    "PICOFeature",
+                    "OpenXRExtensions",
+                    "PICO4ControllerProfile",
+                    "PICO4UltraControllerProfile",
+                    "PICONeo3ControllerProfile",
+                    "PICOG3ControllerProfile",
+                    "DisplayRefreshRateFeature",
+                    "PicoOpenXRFeature"
                 };
 
                 string[] forceDisableFeatureNames =
@@ -1646,11 +1676,7 @@ namespace WeatherTown.VR_URP.Editor
                 {
                     "HandTracking",
                     "HandInteractionProfile",
-                    "KHRSimpleControllerProfile",
-                    "XrPerformanceSettingsFeature",
-                    "PICO4ControllerProfile",
-                    "PICONeo3ControllerProfile",
-                    "PicoOpenXRFeature"
+                    "XrPerformanceSettingsFeature"
                 };
 
                 var features = openXr.GetFeatures<OpenXRFeature>();
@@ -1660,8 +1686,12 @@ namespace WeatherTown.VR_URP.Editor
                 {
                     if (f == null) continue;
                     string tn = f.GetType().Name;
+                    string full = f.GetType().FullName ?? tn;
                     bool isForceDisable = forceDisableFeatureNames.Any(n => tn.Equals(n, StringComparison.OrdinalIgnoreCase));
                     bool isQuestOnly = questOnlyFeatureNames.Any(n => tn.Equals(n, StringComparison.OrdinalIgnoreCase));
+                    bool isPicoOnly = picoOnlyFeatureNames.Any(n => tn.Equals(n, StringComparison.OrdinalIgnoreCase)) ||
+                                      full.IndexOf("ByteDance", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                      full.IndexOf("PICO", StringComparison.OrdinalIgnoreCase) >= 0;
                     bool isPortable = portableFeatureNames.Any(n => tn.Equals(n, StringComparison.OrdinalIgnoreCase));
 
                     if (isForceDisable)
@@ -1700,6 +1730,13 @@ namespace WeatherTown.VR_URP.Editor
                                 so.ApplyModifiedPropertiesWithoutUndo();
                             }
                         }
+                        EditorUtility.SetDirty(f);
+                    }
+                    else if (isPicoOnly)
+                    {
+                        bool allowOnPico = targetPico && picoOnlyFeatureNames.Any(n => tn.Equals(n, StringComparison.OrdinalIgnoreCase));
+                        f.enabled = allowOnPico;
+                        if (allowOnPico) enabledCount++;
                         EditorUtility.SetDirty(f);
                     }
                     else if (isPortable)

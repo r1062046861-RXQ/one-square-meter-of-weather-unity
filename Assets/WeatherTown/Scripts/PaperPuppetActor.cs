@@ -103,6 +103,8 @@ namespace WeatherTown
         private ProceduralAudioSynth _cachedAudioSynth;
         private PuppetMotionState _lastAnimClipState = (PuppetMotionState)(-1);
         private bool _isDrivingTripoAnimatorClip;
+        private static readonly int WalkFlatStateHash = Animator.StringToHash(nameof(PuppetMotionState.WalkFlat));
+        private static readonly int WalkStairStateHash = Animator.StringToHash(nameof(PuppetMotionState.WalkStair));
         private Vector3 _prevMeasuredStagePos;
         private bool _hasMeasuredStagePos;
         private float _measuredHorizSpeed;
@@ -244,6 +246,17 @@ namespace WeatherTown
             }
             RefreshPoseCardDeck();
             DisableBrokenSquareContactShadows();
+        }
+
+        private void OnEnable()
+        {
+            // Unity resets Animator to defaultState when SetActive(false/true) runs; clear cached state so first Update syncs cleanly!
+            _lastAnimClipState = (PuppetMotionState)(-1);
+            _measuredHorizSpeed = 0f;
+            _netWindowSpeed = 0f;
+            _windowCount = 0;
+            _hasMeasuredStagePos = false;
+            _walkBlend01 = 0f;
         }
 
         private void DisableBrokenSquareContactShadows()
@@ -847,13 +860,16 @@ namespace WeatherTown
             {
                 effectiveClipState = PuppetMotionState.StandWatch;
             }
-            // Route ALL Tripo 3D puppet states onto clean Humanoid Animator clips so arms NEVER twist!
+            // Route ALL Tripo 3D puppet states onto planted, clean Humanoid Animator clips so arms NEVER twist
+            // and walking-root Tripo clips (greet_01, depressed) NEVER march/pace in place!
             if (useCustom3DModel && tripoAnimator != null && tripoAnimator.runtimeAnimatorController != null)
             {
                 switch (effectiveClipState)
                 {
                     case PuppetMotionState.IdleCraft: effectiveClipState = PuppetMotionState.StandWatch; break;
-                    case PuppetMotionState.KnockWindow: effectiveClipState = PuppetMotionState.WaveGreet; break;
+                    case PuppetMotionState.WaveGreet: effectiveClipState = PuppetMotionState.CheerJump; break;
+                    case PuppetMotionState.KnockWindow: effectiveClipState = PuppetMotionState.StandWatch; break;
+                    case PuppetMotionState.SadHuddle: effectiveClipState = PuppetMotionState.ShyFidget; break;
                     case PuppetMotionState.OfferGift: effectiveClipState = PuppetMotionState.BowThanks; break;
                     case PuppetMotionState.PointSky: effectiveClipState = PuppetMotionState.LookUp; break;
                 }
@@ -866,7 +882,7 @@ namespace WeatherTown
             switch (motionState)
             {
                 case PuppetMotionState.IdleCraft:
-                    pitchX = 2.2f * Mathf.Sin(qt * 2.0f);
+                    pitchX = willDriveTripoClip ? 0f : 2.2f * Mathf.Sin(qt * 2.0f);
                     breathScale = 1f + 0.012f * Mathf.Sin(qt * 2.2f);
                     break;
                 case PuppetMotionState.WalkFlat:
@@ -889,24 +905,24 @@ namespace WeatherTown
                     break;
                 case PuppetMotionState.KnockWindow:
                     float k = Mathf.Sin(qt * 9.5f);
-                    pitchX = (k > 0f ? k : 0f) * 5.0f;
-                    hopY = 0.015f * Mathf.Abs(k);
+                    pitchX = willDriveTripoClip ? 0f : (k > 0f ? k : 0f) * 5.0f;
+                    hopY = willDriveTripoClip ? 0f : 0.015f * Mathf.Abs(k);
                     break;
                 case PuppetMotionState.LookUp:
-                    pitchX = -4.5f;
+                    pitchX = willDriveTripoClip ? 0f : -4.5f;
                     breathScale = 1f + 0.010f * Mathf.Sin(qt * 1.6f);
                     break;
                 case PuppetMotionState.StandWatch:
-                    pitchX = -1.2f * Mathf.Sin(qt * 1.5f);
+                    pitchX = willDriveTripoClip ? 0f : -1.2f * Mathf.Sin(qt * 1.5f);
                     breathScale = 1f + 0.012f * Mathf.Sin(qt * 1.8f);
                     break;
                 case PuppetMotionState.Frozen:
                     pitchX = 8.0f;
                     break;
                 case PuppetMotionState.WaveGreet:
-                    hopY = 0.042f * Mathf.Abs(Mathf.Sin(qt * 5.2f));
-                    rollZ = 5.5f * Mathf.Sin(qt * 5.2f);
-                    pitchX = -3.0f;
+                    hopY = willDriveTripoClip ? 0f : 0.042f * Mathf.Abs(Mathf.Sin(qt * 5.2f));
+                    rollZ = willDriveTripoClip ? 0f : 5.5f * Mathf.Sin(qt * 5.2f);
+                    pitchX = willDriveTripoClip ? 0f : -3.0f;
                     break;
                 case PuppetMotionState.CheerJump:
                     float jumpWave = Mathf.Max(0f, Mathf.Sin(qt * 5.8f));
@@ -920,24 +936,24 @@ namespace WeatherTown
                     hopY = willDriveTripoClip ? 0f : -0.02f * bowT;
                     break;
                 case PuppetMotionState.SadHuddle:
-                    pitchX = 10.5f + 1.5f * Mathf.Sin(qt * 1.8f);
-                    rollZ = 2.8f * Mathf.Sin(qt * 6.5f);
+                    pitchX = willDriveTripoClip ? 0f : 10.5f + 1.5f * Mathf.Sin(qt * 1.8f);
+                    rollZ = willDriveTripoClip ? 0f : 2.8f * Mathf.Sin(qt * 6.5f);
                     break;
                 case PuppetMotionState.PointSky:
-                    pitchX = -7.5f;
-                    rollZ = -3.5f;
-                    hopY = 0.025f * Mathf.Abs(Mathf.Sin(qt * 2.8f));
+                    pitchX = willDriveTripoClip ? 0f : -7.5f;
+                    rollZ = willDriveTripoClip ? 0f : -3.5f;
+                    hopY = willDriveTripoClip ? 0f : 0.025f * Mathf.Abs(Mathf.Sin(qt * 2.8f));
                     break;
                 case PuppetMotionState.ClapHappy:
-                    hopY = 0.055f * Mathf.Abs(Mathf.Sin(qt * 7.6f));
-                    rollZ = 3.8f * Mathf.Sin(qt * 3.8f);
+                    hopY = willDriveTripoClip ? 0f : 0.055f * Mathf.Abs(Mathf.Sin(qt * 7.6f));
+                    rollZ = willDriveTripoClip ? 0f : 3.8f * Mathf.Sin(qt * 3.8f);
                     break;
                 case PuppetMotionState.OfferGift:
-                    pitchX = 8.5f + 2.0f * Mathf.Sin(qt * 2.6f);
+                    pitchX = willDriveTripoClip ? 0f : 8.5f + 2.0f * Mathf.Sin(qt * 2.6f);
                     break;
                 case PuppetMotionState.ShyFidget:
-                    rollZ = 4.5f * Mathf.Sin(qt * 2.4f);
-                    pitchX = 3.5f;
+                    rollZ = willDriveTripoClip ? 0f : 4.5f * Mathf.Sin(qt * 2.4f);
+                    pitchX = willDriveTripoClip ? 0f : 3.5f;
                     break;
             }
 
@@ -989,14 +1005,23 @@ namespace WeatherTown
                 {
                     if (!tripoAnimator.enabled) tripoAnimator.enabled = true;
                     bool isWalkClip = effectiveClipState == PuppetMotionState.WalkFlat || effectiveClipState == PuppetMotionState.WalkStair;
-                    tripoAnimator.speed = isWalkClip
-                        ? Mathf.Clamp(_netWindowSpeed / 1.32f, 0.55f, 1.75f)
-                        : 1.0f;
-                    if (_lastAnimClipState != effectiveClipState)
+                    if (effectiveClipState == PuppetMotionState.WalkStair)
+                        tripoAnimator.speed = Mathf.Clamp(_netWindowSpeed / 1.65f, 0.35f, 1.10f);
+                    else if (effectiveClipState == PuppetMotionState.WalkFlat)
+                        tripoAnimator.speed = Mathf.Clamp(_netWindowSpeed / 1.32f, 0.35f, 1.65f);
+                    else
+                        tripoAnimator.speed = 1.0f;
+
+                    int desiredHash = Animator.StringToHash(effectiveClipState.ToString());
+                    var curInfo = tripoAnimator.GetCurrentAnimatorStateInfo(0);
+                    bool stuckInWalkClip = !isWalkClip &&
+                                           (curInfo.shortNameHash == WalkFlatStateHash || curInfo.shortNameHash == WalkStairStateHash) &&
+                                           (!tripoAnimator.IsInTransition(0) || tripoAnimator.GetNextAnimatorStateInfo(0).shortNameHash != desiredHash);
+                    if (_lastAnimClipState != effectiveClipState || stuckInWalkClip)
                     {
-                        bool stoppingWalk = (_lastAnimClipState == PuppetMotionState.WalkFlat || _lastAnimClipState == PuppetMotionState.WalkStair) && !isWalkClip;
+                        bool stoppingWalk = (_lastAnimClipState == PuppetMotionState.WalkFlat || _lastAnimClipState == PuppetMotionState.WalkStair || stuckInWalkClip) && !isWalkClip;
                         _lastAnimClipState = effectiveClipState;
-                        tripoAnimator.CrossFadeInFixedTime(Animator.StringToHash(effectiveClipState.ToString()), stoppingWalk ? 0.08f : 0.18f, 0);
+                        tripoAnimator.CrossFadeInFixedTime(desiredHash, stoppingWalk ? 0.06f : 0.18f, 0);
                     }
                     _isDrivingTripoAnimatorClip = true;
                     return;

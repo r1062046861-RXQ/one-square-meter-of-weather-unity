@@ -58,8 +58,8 @@ namespace WeatherTown.V42VrUrp.Editor
 
             // 1. PlayerSettings strict VibeLab + PICO Project Validation contract
             PlayerSettings.productName = "一平方米的天气";
-            PlayerSettings.bundleVersion = "1.0.2";
-            PlayerSettings.Android.bundleVersionCode = 102;
+            PlayerSettings.bundleVersion = "1.0.3";
+            PlayerSettings.Android.bundleVersionCode = 103;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.weathertown.vr.urp");
 
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;

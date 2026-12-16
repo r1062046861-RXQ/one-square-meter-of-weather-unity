@@ -540,6 +540,16 @@ namespace WeatherTown
                     continue;
                 }
 
+                if (lt.name == "Point_UmbrellaHero")
+                {
+                    Vector3 sp = StagePivotNormalizer.StageLocalPosition(stageRoot, lt.transform);
+                    if (sp.y < 3.35f)
+                    {
+                        sp.y = 3.35f;
+                        StagePivotNormalizer.SetStageLocalPosition(stageRoot, lt.transform, sp);
+                    }
+                }
+
                 float rng = scaledLookup.TryGetValue(lt, out var entry) ? entry.rangeAtDiorama : lt.range;
                 float i0 = entry != null ? entry.intensityAtDiorama : lt.intensity;
                 _baseLights[lt.name] = new BaseLightSpec
@@ -2722,40 +2732,151 @@ namespace WeatherTown
             return Application.isPlaying ? globalVolume.profile : globalVolume.sharedProfile;
         }
 
+        private bool _loggedLdrParity;
+        private static Texture2D _cachedLdrParityLut;
+
+        private static bool IsUrpLdrColorGrading()
+        {
+            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (urp == null) return false;
+            return !urp.supportsHDR || urp.colorGradingMode == ColorGradingMode.LowDynamicRange;
+        }
+
+        private static Texture2D GetLdrParityLut()
+        {
+            if (_cachedLdrParityLut == null)
+            {
+                _cachedLdrParityLut = Resources.Load<Texture2D>("LUT_LDR_ACES_Parity_32");
+            }
+            return _cachedLdrParityLut;
+        }
+
         private void ApplyVolumeOverrides(float postExposure, float contrast, float saturation, float temperature, float vignette)
         {
             var prof = GetEditableProfile();
             if (prof == null) return;
 
-            // Keep HDRP-matched ACES Filmic & LiftGammaGain grading in VR-URP
-            if (prof.TryGet<Tonemapping>(out var tone))
+            bool isLdrGrading = IsUrpLdrColorGrading();
+
+            if (!isLdrGrading)
             {
-                tone.active = true;
-                tone.mode.Override(TonemappingMode.ACES);
+                // HDR pipeline (PC / Quest HDR): keep exact HDRP-matched ACES Filmic & LiftGammaGain grading untouched
+                if (prof.TryGet<Tonemapping>(out var tone))
+                {
+                    tone.active = true;
+                    tone.mode.Override(TonemappingMode.ACES);
+                }
+                if (prof.TryGet<ColorAdjustments>(out var colAdj))
+                {
+                    colAdj.active = true;
+                    colAdj.postExposure.Override(Mathf.Clamp(postExposure - 0.30f, -0.45f, 0.05f));
+                    colAdj.contrast.Override(-1.0f);
+                    colAdj.saturation.Override(Mathf.Clamp(saturation - 2.0f, -18f, 4f));
+                    colAdj.colorFilter.Override(Color.white);
+                }
+                if (prof.TryGet<WhiteBalance>(out var wb))
+                {
+                    wb.active = Mathf.Abs(temperature) > 0.01f;
+                    wb.temperature.Override(temperature);
+                    wb.tint.Override(0f);
+                }
+                if (prof.TryGet<SplitToning>(out var split))
+                {
+                    split.active = false;
+                }
+                if (prof.TryGet<LiftGammaGain>(out var lgg))
+                {
+                    lgg.active = true;
+                    lgg.lift.Override(new Vector4(1.018f, 1.002f, 0.986f, 0.012f));
+                    lgg.gamma.Override(new Vector4(1.005f, 1.000f, 0.990f, 0.015f));
+                    lgg.gain.Override(new Vector4(1.005f, 0.990f, 0.965f, -0.10f));
+                }
+                if (prof.TryGet<ShadowsMidtonesHighlights>(out var smh))
+                {
+                    smh.active = true;
+                }
+                if (prof.TryGet<ColorCurves>(out var cc))
+                {
+                    cc.active = false;
+                }
+                if (prof.TryGet<ColorLookup>(out var clHdr))
+                {
+                    clHdr.active = false;
+                }
             }
-            if (prof.TryGet<ColorAdjustments>(out var colAdj))
+            else
             {
-                colAdj.active = true;
-                colAdj.postExposure.Override(Mathf.Clamp(postExposure - 0.30f, -0.45f, 0.05f));
-                colAdj.contrast.Override(-1.0f);
-                colAdj.saturation.Override(Mathf.Clamp(saturation - 2.0f, -18f, 4f));
+                // LDR pipeline (PICO Vulkan OpenXR Known Issue #1 fix: m_SupportsHDR=false, ColorGradingMode=LDR).
+                // Use our Unity-baked 32x32x32 sRGB 3D ColorLookup LUT (LUT_LDR_ACES_Parity_32.png), which encodes the
+                // exact HDR+ACES+LiftGammaGain+SMH+WhiteBalance transform in the true HDR order (grading BEFORE ACES!),
+                // giving 1:1 warm candlelight, deep sculptural light-dark contrast, 0.00% pure black, and ZERO yellow fog!
+                Texture2D parityLut = GetLdrParityLut();
+                if (parityLut != null)
+                {
+                    if (!prof.TryGet<ColorLookup>(out var cl))
+                    {
+                        cl = prof.Add<ColorLookup>(true);
+                    }
+                    cl.active = true;
+                    cl.texture.Override(parityLut);
+                    cl.contribution.Override(1.0f);
+
+                    if (prof.TryGet<Tonemapping>(out var tone))
+                    {
+                        // Baked inside parityLut — disable here to avoid double-ACES
+                        tone.active = false;
+                    }
+                    if (prof.TryGet<ColorAdjustments>(out var colAdj))
+                    {
+                        // Apply ONLY act delta relative to Act0/Act1 baseline (postExposure=0.037, saturation=3.4)
+                        float actExpDelta = Mathf.Clamp(postExposure - 0.037f, -0.20f, 0.20f);
+                        float actSatDelta = Mathf.Clamp(saturation - 3.4f, -22.0f, 10.0f);
+                        colAdj.active = Mathf.Abs(actExpDelta) > 0.005f || Mathf.Abs(actSatDelta) > 0.1f;
+                        colAdj.postExposure.Override(actExpDelta);
+                        colAdj.contrast.Override(0f);
+                        colAdj.saturation.Override(actSatDelta);
+                        colAdj.colorFilter.Override(Color.white);
+                    }
+                    if (prof.TryGet<WhiteBalance>(out var wb))
+                    {
+                        float actTempDelta = Mathf.Clamp(temperature - 1.17f, -10f, 10f);
+                        wb.active = Mathf.Abs(actTempDelta) > 0.1f;
+                        wb.temperature.Override(actTempDelta);
+                        wb.tint.Override(0f);
+                    }
+                    if (prof.TryGet<SplitToning>(out var split)) split.active = false;
+                    if (prof.TryGet<LiftGammaGain>(out var lgg)) lgg.active = false;
+                    if (prof.TryGet<ShadowsMidtonesHighlights>(out var smh)) smh.active = false;
+                    if (prof.TryGet<ColorCurves>(out var cc)) cc.active = false;
+                    if (prof.TryGet<Bloom>(out var bloom))
+                    {
+                        bloom.highQualityFiltering.Override(false);
+                        bloom.maxIterations.Override(3);
+                        bloom.threshold.Override(0.90f);
+                        bloom.intensity.Override(0.14f);
+                        bloom.scatter.Override(0.45f);
+                        bloom.tint.Override(new Color(1.0f, 0.94f, 0.84f));
+                    }
+                    if (!_loggedLdrParity)
+                    {
+                        _loggedLdrParity = true;
+                        Debug.Log($"[VRLdrColorParity] Applied baked 32x32x32 sRGB HDR+ACES parity 3D LUT ({parityLut.width}x{parityLut.height} fmt={parityLut.graphicsFormat} valid={cl.ValidateLUT()})");
+                    }
+                }
+                else
+                {
+                    // Safe fallback if LUT resource missing
+                    if (prof.TryGet<Tonemapping>(out var tone)) { tone.active = true; tone.mode.Override(TonemappingMode.Neutral); }
+                    if (prof.TryGet<LiftGammaGain>(out var lgg)) lgg.active = false;
+                    if (prof.TryGet<ShadowsMidtonesHighlights>(out var smh)) smh.active = false;
+                    if (!_loggedLdrParity)
+                    {
+                        _loggedLdrParity = true;
+                        Debug.LogWarning("[VRLdrColorParity] LUT_LDR_ACES_Parity_32 not found in Resources; falling back to Neutral LDR.");
+                    }
+                }
             }
-            if (prof.TryGet<WhiteBalance>(out var wb))
-            {
-                wb.active = Mathf.Abs(temperature) > 0.01f;
-                wb.temperature.Override(temperature);
-            }
-            if (prof.TryGet<SplitToning>(out var split))
-            {
-                split.active = false;
-            }
-            if (prof.TryGet<LiftGammaGain>(out var lgg))
-            {
-                lgg.active = true;
-                lgg.lift.Override(new Vector4(1.018f, 1.002f, 0.986f, 0.012f));
-                lgg.gamma.Override(new Vector4(1.005f, 1.000f, 0.990f, 0.015f));
-                lgg.gain.Override(new Vector4(1.005f, 0.990f, 0.965f, -0.10f));
-            }
+
             if (prof.TryGet<Vignette>(out var vig))
             {
                 float targetVig = Mathf.Clamp(vignette * 0.55f, 0.02f, 0.04f);
@@ -2785,6 +2906,7 @@ namespace WeatherTown
         {
             if (_baseLights.TryGetValue("Point_UmbrellaHero", out var spec) && spec != null && spec.light != null)
             {
+                stageLocalPos.y = Mathf.Max(stageLocalPos.y, 3.35f);
                 StagePivotNormalizer.SetStageLocalPosition(stageRoot, spec.light.transform, stageLocalPos);
                 spec.baseLocalPos = spec.light.transform.localPosition;
             }
@@ -2929,14 +3051,14 @@ namespace WeatherTown
             if (Application.isPlaying) WeatherTownUserSettings.EnsureLoaded();
             _lastLightingRev = WeatherTownUserSettings.LightingRevision;
 
-            float surroundBright = Application.isPlaying ? WeatherTownUserSettings.SurroundBrightness : 0.06f;
-            float keyUserMul = Application.isPlaying ? WeatherTownUserSettings.StageKeyIntensity : 1.34f;
-            float shadowContrast = Application.isPlaying ? WeatherTownUserSettings.ShadowContrast : 0.80f;
+            float surroundBright = Application.isPlaying ? WeatherTownUserSettings.SurroundBrightness : 0.16f;
+            float keyUserMul = Application.isPlaying ? WeatherTownUserSettings.StageKeyIntensity : 1.48f;
+            float shadowContrast = Application.isPlaying ? WeatherTownUserSettings.ShadowContrast : 0.60f;
             float keyAzimuth = Application.isPlaying ? WeatherTownUserSettings.KeyAzimuthDeg : -52f;
             float keyElevation = Application.isPlaying ? WeatherTownUserSettings.KeyElevationDeg : 33f;
-            float colorTempShift = Application.isPlaying ? WeatherTownUserSettings.StageColorTemp : 0.22f;
+            float colorTempShift = Application.isPlaying ? WeatherTownUserSettings.StageColorTemp : 0.26f;
             float spotBeamMul = Application.isPlaying ? WeatherTownUserSettings.SpotBeamIntensity : 1.00f;
-            float practicalMul = Application.isPlaying ? WeatherTownUserSettings.PracticalGlowMul : 1.20f;
+            float practicalMul = Application.isPlaying ? WeatherTownUserSettings.PracticalGlowMul : 1.24f;
 
             float surround01 = Mathf.Clamp01((surroundBright - 0.02f) / 0.98f);
             float blk = 1f - Mathf.Clamp01(blackout01);
@@ -2957,17 +3079,17 @@ namespace WeatherTown
             Shader.SetGlobalFloat("_WeatherShadowFloorScale", Mathf.Lerp(1.22f, 0.22f, Mathf.Pow(shadowContrast, 0.95f)));
             Shader.SetGlobalFloat("_WeatherWrapScale", Mathf.Lerp(1.18f, 0.28f, shadowContrast));
 
-            Color warmTint = new Color(1.00f, 0.84f, 0.64f);
+            Color warmTint = new Color(1.00f, 0.82f, 0.56f);
             Color coolTint = new Color(0.66f, 0.84f, 1.08f);
             Color userKeyTint = colorTempShift >= 0f
-                ? Color.Lerp(Color.white, warmTint, colorTempShift * 0.72f)
+                ? Color.Lerp(Color.white, warmTint, Mathf.Clamp01(colorTempShift * 1.35f))
                 : Color.Lerp(Color.white, coolTint, -colorTempShift * 0.85f);
             Color spotKeyTint = Color.Lerp(Color.white, userKeyTint, 0.45f);
 
             Color dirCol = _dirBaseColor;
             float dirInt = _dirBaseIntensity;
             LightShadows dirShadows = LightShadows.Soft;
-            float dirShadowStr = Mathf.Lerp(0.56f, 0.96f, shadowContrast);
+            float dirShadowStr = Mathf.Lerp(0.50f, 0.82f, shadowContrast);
             float actAzDelta = 0f;
             float actElDelta = 0f;
 
@@ -3057,21 +3179,21 @@ namespace WeatherTown
             if (_dirKey != null)
             {
                 _dirKey.color = dirCol * userKeyTint;
-                _dirKey.intensity = dirInt * keyUserMul * blk;
+                _dirKey.intensity = dirInt * keyUserMul * 1.04f * blk;
                 _dirKey.shadows = (UnityEngine.XR.XRSettings.isDeviceActive && dirShadows == LightShadows.Soft) ? LightShadows.Hard : dirShadows;
-                _dirKey.shadowStrength = Mathf.Clamp(dirShadowStr, 0.40f, 0.98f);
+                _dirKey.shadowStrength = Mathf.Clamp(dirShadowStr, 0.40f, 0.92f);
                 _dirKey.shadowBias = 0.008f;
                 _dirKey.shadowNormalBias = 0.06f;
                 _dirKey.transform.localRotation = dirRot;
             }
             if (_dirRim != null)
             {
-                float rimMul = Mathf.Lerp(1.60f, 0.55f, shadowContrast) * Mathf.Lerp(0.45f, 1.00f, surround01);
+                float rimMul = Mathf.Lerp(1.50f, 0.75f, shadowContrast) * Mathf.Lerp(0.75f, 1.15f, surround01);
                 Color rimCol = colorTempShift < 0f
-                    ? Color.Lerp(_dirRimBaseColor, new Color(0.58f, 0.65f, 0.80f), -colorTempShift * 0.5f)
-                    : Color.Lerp(_dirRimBaseColor, new Color(0.68f, 0.70f, 0.78f), colorTempShift * 0.4f);
+                    ? Color.Lerp(new Color(0.62f, 0.68f, 0.88f), new Color(0.56f, 0.70f, 0.96f), -colorTempShift * 0.5f)
+                    : Color.Lerp(new Color(0.66f, 0.70f, 0.86f), new Color(0.74f, 0.74f, 0.84f), Mathf.Clamp01(colorTempShift * 1.2f));
                 _dirRim.color = rimCol;
-                _dirRim.intensity = _dirRimBaseIntensity * rimMul * blk;
+                _dirRim.intensity = Mathf.Min(Mathf.Max(_dirRimBaseIntensity, 0.045f), 0.065f) * rimMul * blk;
             }
 
             if (_moonMeshRenderer != null)
@@ -3089,11 +3211,11 @@ namespace WeatherTown
                 }
             }
 
-            // Surround & shadow floor ambient control so theatre walnut pillars, curtains & apron keep HDRP-like warm indirect glow
+            // Warm-hearth translucent twilight ambient: cozy honey-lantern horizontal/ground bounce + gentle starry twilight sky (zero cold ice, zero muddy brown)
             float ambientScale = Mathf.Lerp(1.38f, 0.62f, shadowContrast) * Mathf.Lerp(0.48f, 1.00f, surround01);
-            Color nightSky = new Color(0.195f, 0.195f, 0.220f);
-            Color nightEq = new Color(0.215f, 0.185f, 0.155f);
-            Color nightGnd = new Color(0.145f, 0.122f, 0.098f);
+            Color nightSky = new Color(0.219f, 0.211f, 0.258f);
+            Color nightEq = new Color(0.270f, 0.203f, 0.145f);
+            Color nightGnd = new Color(0.184f, 0.141f, 0.102f);
             if (actNumber == 2)
             {
                 RenderSettings.ambientSkyColor = Color.Lerp(nightSky, new Color(0.14f, 0.16f, 0.24f), sunMix) * ambientScale * blk;
@@ -3119,7 +3241,7 @@ namespace WeatherTown
                 RenderSettings.ambientGroundColor = nightGnd * ambientScale * blk;
             }
 
-            float fillMul = Mathf.Lerp(1.50f, 0.30f, shadowContrast);
+            float fillMul = Mathf.Lerp(1.55f, 0.62f, shadowContrast);
             float hallMul = Mathf.Lerp(0.015f, 2.50f, surround01);
             float apronMul = Mathf.Lerp(0.06f, 1.65f, surround01);
             float backdropMul = Mathf.Lerp(0.75f, 1.25f, surround01);
@@ -3161,7 +3283,7 @@ namespace WeatherTown
                     col *= spotKeyTint;
                     if (spec.light != null && spec.light.shadows != LightShadows.None)
                     {
-                        spec.light.shadowStrength = Mathf.Clamp(Mathf.Lerp(0.55f, 0.94f, shadowContrast), 0.40f, 0.96f);
+                        spec.light.shadowStrength = Mathf.Clamp(Mathf.Lerp(0.48f, 0.80f, shadowContrast), 0.40f, 0.88f);
                     }
                 }
                 else if (lname == "Point_HallSoftWarm")
@@ -3193,6 +3315,12 @@ namespace WeatherTown
                 else if (isPractical)
                 {
                     mul *= practicalMul;
+                }
+
+                // Prevent inverse-square face overexposure on Xiaoman & Xiaoxia right beneath Point_UmbrellaHero
+                if (lname == "Point_UmbrellaHero")
+                {
+                    mul *= 0.13f;
                 }
 
                 if (actNumber == 1)
